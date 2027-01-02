@@ -1,4 +1,4 @@
-from fastapi import FastAPI,Depends
+from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from database import get_db
@@ -10,6 +10,7 @@ from utils import hash_password,verify_password
 from fastapi.responses import RedirectResponse
 from oauth2 import create_access_token 
 from fastapi.responses import JSONResponse
+from oauth2 import current_user
 
 
 
@@ -24,6 +25,7 @@ def register_page(request : Request ):
         request=request,
         name="register.html"
     )
+
 
 @app.post("/register")
 def register(username:str = Form(...),password:str = Form(...),fullname:str = Form(...),email:str = Form(...),db:Session = Depends(get_db)):
@@ -74,30 +76,30 @@ def login(username : str = Form(...), password : str = Form(...), db: Session = 
     if not verification:
         return "Enter Valid username or password"
 
-    
-
     if not existing_user.isactive:
         return "Not Active"
 
     token = create_access_token(existing_user.id)
 
+    if existing_user.role == "Admin":
+        dashboard_url = "/admin/dashboard"
 
+    elif existing_user.role == "Examiner":
+        dashboard_url = "/examiner/dashboard"
 
-    response = JSONResponse({"message":"Login Sucessful"})
-    response.set_cookie(key="access_token",value=token,httponly = True,samesite="lax")
-    return response
+    elif existing_user.role == "Student":
+        dashboard_url = "/student/dashboard"
 
+    else:
+        raise HTTPException(status_code=403, detail="Invalid role")
 
     
+    response = RedirectResponse(url=dashboard_url, status_code=303)
 
+    response.set_cookie(key="access_token",value=token,httponly = True,samesite="lax")
+    return response 
 
-
-
-
-
-
-
-
+# file:///C:/Users/LENOVO/Desktop/Screenshots/Screenshot%202027-01-02%20082039.png
     
 @app.get('/login')
 def login_page(request : Request):
@@ -105,6 +107,69 @@ def login_page(request : Request):
         request = request,
         name = 'login.html'
     )
+
+
+
+
+
+# Dashboard routes
+
+# 1. Admin Dasboard routes
+
+@app.get("/admin/dashboard")
+def admin_dashboard(request:Request,user= Depends(current_user)):
+
+    if not user:
+        return RedirectResponse(url="/login",status_code = 303)
+    if user.role != "Admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+        
+    
+
+    return templates.TemplateResponse(
+        request = request,
+        name = "admin_dashboard.html",
+        context={"user": user}
+    )
+    
+    
+    
+@app.get("/student/dashboard")
+def student_dashboard(request:Request,user = Depends(current_user)):
+
+    if not user:
+        return RedirectResponse(url  = "/login",status_code = 303)
+
+    if user.role != "Student":
+        raise HTTPException(status_code=403, detail="Student access required")
+
+    return templates.TemplateResponse(
+            request = request,
+            name = "student_dashboard.html",
+            context={"user": user}
+        )
+
+
+@app.get("/examiner/dashboard")
+def examiner_dashboard(request:Request,user = Depends(current_user)):
+
+    if not user:
+        return RedirectResponse(url = "/login",status_code= 303)
+    if user.role != "Examiner":
+        raise HTTPException(status_code= 403, detail="examiner access Required")
+        
+
+    return templates.TemplateResponse(
+            request = request,
+            name = "examiner_dashboard.html",
+            context={"user": user}
+        )
+
+
+
+
+
+
 
 
 
@@ -132,3 +197,12 @@ def test_db(db: Session = Depends(get_db)):
     database_name = result.scalar()
 
     return {"database": database_name}
+
+
+@app.post("/logout")
+def logout():
+
+    response = RedirectResponse(url="/login", status_code=303)
+    response.delete_cookie(key="access_token")
+
+    return response
